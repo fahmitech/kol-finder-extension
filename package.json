@@ -1,0 +1,26 @@
+{
+  "name": "kol-finder",
+  "version": "1.0.0",
+  "description": "Chrome extension to extract Key Opinion Leader (KOL) information from social media platforms",
+  "main": "background.js",
+  "scripts": {
+    "lint": "eslint *.js",
+    "format": "prettier --write \"*.{js,json,css,html}\"",
+    "build": "echo 'Building extension...' && npm run lint",
+    "zip": "zip -r kol-finder.zip . -x '*.git*' 'node_modules/*' '*.zip'"
+  },
+  "keywords": [
+    "chrome-extension",
+    "kol",
+    "social-media",
+    "data-extraction",
+    "influencer",
+    "analytics"
+  ],
+  "author": "FahmiTechLabs",
+  "license": "MIT",
+  "devDependencies": {
+    "eslint": "^8.56.0",
+    "prettier": "^3.2.5"
+  }
+}

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KOL Finder</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="container">
+    <h1>KOL Finder</h1>
+
+    <div class="actions">
+      <button id="extractBtn" class="btn btn-primary">
+        Extract KOL Info
+      </button>
+      <button id="clearBtn" class="btn btn-secondary">
+        Clear Data
+      </button>
+    </div>
+
+    <div id="status" class="status"></div>
+
+    <div id="results" class="results">
+      <h2>Extracted Information</h2>
+      <div id="kolData" class="kol-data">
+        <p class="empty-state">Click "Extract KOL Info" to begin</p>
+      </div>
+    </div>
+
+    <div class="footer">
+      <button id="exportBtn" class="btn btn-small">Export JSON</button>
+      <button id="copyBtn" class="btn btn-small">Copy to Clipboard</button>
+    </div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

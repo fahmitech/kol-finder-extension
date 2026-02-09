@@ -1,0 +1,295 @@
+# Macroscope Configuration for KOL Finder Chrome Extension
+
+# Chrome Extension Anti-Detection Checks
+checks:
+  # Anti-Detection: Random Delays
+  - name: "No fixed delays allowed"
+    type: pattern
+    pattern: 'sleep\(\d+\)'
+    severity: error
+    message: "Fixed delays detected. Use randomDelay(min, max) instead for anti-detection."
+    files: ["content.js", "popup.js", "background.js"]
+
+  - name: "Random delay usage"
+    type: pattern
+    pattern: 'randomDelay\('
+    severity: info
+    message: "✓ Using randomDelay - good anti-detection practice"
+    files: ["content.js"]
+
+  # Anti-Detection: Smooth Scrolling
+  - name: "No instant scrolling"
+    type: pattern
+    pattern: 'window\.scrollBy\(|window\.scrollTo\('
+    severity: warning
+    message: "Direct scrollBy/scrollTo detected. Use smoothScroll() for human-like behavior."
+    files: ["content.js"]
+    exclude_patterns: ['smoothScroll'] # Allow within smoothScroll function
+
+  - name: "Smooth scroll usage"
+    type: pattern
+    pattern: 'smoothScroll\('
+    severity: info
+    message: "✓ Using smoothScroll - good anti-detection practice"
+    files: ["content.js"]
+
+  # Defensive Selectors
+  - name: "Fallback selectors required"
+    type: pattern
+    pattern: 'primary:.*fallbacks:'
+    severity: info
+    message: "✓ Using fallback selector pattern"
+    files: ["content.js"]
+
+  - name: "Direct querySelector usage"
+    type: pattern
+    pattern: 'element\.querySelector\([^)]+\)[^?]'
+    severity: warning
+    message: "Direct querySelector without optional chaining. Consider defensive selector pattern with fallbacks."
+    files: ["content.js"]
+    exclude_patterns: ['querySelector\(.*\)\?\.'] # Allow optional chaining
+
+  # Rate Limiting
+  - name: "Rate limiting implemented"
+    type: pattern
+    pattern: 'RateLimiter|maxPerSession|maxPerHour'
+    severity: info
+    message: "✓ Rate limiting implemented"
+    files: ["content.js", "background.js"]
+
+  - name: "Check rate limit enforcement"
+    type: pattern
+    pattern: 'canProceed\(\)|checkRateLimit\(\)'
+    severity: info
+    message: "✓ Rate limit checks present"
+    files: ["content.js"]
+
+  # Error Handling
+  - name: "User-friendly errors only"
+    type: pattern
+    pattern: 'throw new Error\(.*(querySelector|null|undefined).*\)'
+    severity: error
+    message: "Technical error message exposed to user. Use user-friendly showError() instead."
+    files: ["content.js", "popup.js"]
+
+  - name: "Try-catch for async operations"
+    type: pattern
+    pattern: 'async function.*\{(?:(?!try).)*(await)(?:(?!catch).)*\}'
+    severity: warning
+    message: "Async function missing try-catch. Add error handling."
+    files: ["content.js", "background.js", "popup.js"]
+
+  # Chrome Storage Usage
+  - name: "Async storage operations"
+    type: pattern
+    pattern: 'await chrome\.storage\.local\.(get|set|remove)'
+    severity: info
+    message: "✓ Using async storage operations"
+    files: ["content.js", "background.js", "popup.js"]
+
+  # CSV Export
+  - name: "CSV escaping"
+    type: pattern
+    pattern: 'escapeCSV\('
+    severity: info
+    message: "✓ CSV escaping implemented"
+    files: ["popup.js", "background.js"]
+
+  # Code Quality
+  - name: "No console.log in production"
+    type: pattern
+    pattern: 'console\.log\('
+    severity: warning
+    message: "console.log found. Use console.info/warn/error for structured logging."
+    files: ["content.js", "popup.js", "background.js"]
+
+  - name: "Prefer const over let"
+    type: pattern
+    pattern: '^\s*let\s+\w+\s*=\s*[^;]+;(?!.*\1\s*=)'
+    severity: info
+    message: "Consider using const for variables that don't change"
+    files: ["*.js"]
+
+# Skills Pattern Compliance
+skill_checks:
+  - name: "Scraping skill patterns"
+    required_patterns:
+      - 'detectPlatform'
+      - 'querySelector.*fallbacks'
+      - 'extractText|extractProfile'
+    files: ["content.js"]
+    message: "Follow .claude/skills/scraping/SKILL.md patterns"
+
+  - name: "Anti-detection skill patterns"
+    required_patterns:
+      - 'randomDelay'
+      - 'smoothScroll'
+      - 'RateLimiter|maxPerSession'
+    files: ["content.js"]
+    message: "Follow .claude/skills/anti-detection/SKILL.md patterns"
+
+  - name: "Data export skill patterns"
+    required_patterns:
+      - 'escapeCSV'
+      - 'exportToCSV|exportCSV'
+    files: ["popup.js", "background.js"]
+    message: "Follow .claude/skills/data-export/SKILL.md patterns"
+
+# File Structure Validation
+file_rules:
+  - name: "Manifest V3 compliance"
+    files: ["manifest.json"]
+    required_fields:
+      - "manifest_version: 3"
+      - "permissions"
+      - "host_permissions"
+      - "content_scripts"
+    message: "Must use Manifest V3"
+
+  - name: "No npm packages"
+    files: ["package.json", "package-lock.json", "node_modules"]
+    severity: error
+    message: "This project uses vanilla JS only. No npm packages allowed."
+
+  - name: "No build artifacts"
+    files: ["dist", "build", "*.bundle.js"]
+    severity: warning
+    message: "Build artifacts detected. This project has no build process."
+
+# Code Review Prompts
+review_prompts:
+  anti_detection:
+    trigger: ["content.js"]
+    questions:
+      - "Are all scraping operations using randomDelay with jitter?"
+      - "Is smoothScroll used instead of instant scrolling?"
+      - "Are rate limits enforced (session and hourly)?"
+      - "Is visibility detection implemented (pause when hidden)?"
+      - "Are scroll patterns varied (occasional reverse scrolls)?"
+
+  defensive_coding:
+    trigger: ["content.js"]
+    questions:
+      - "Do all selectors have fallback chains?"
+      - "Is optional chaining used (?.) for DOM access?"
+      - "Are all extracted values validated before saving?"
+      - "Is error handling user-friendly (no technical jargon)?"
+
+  chrome_extension:
+    trigger: ["popup.js", "background.js", "content.js"]
+    questions:
+      - "Are message passing patterns used correctly?"
+      - "Are storage operations async (await)?"
+      - "Is manifest.json updated with new permissions?"
+      - "Are content script injection rules correct?"
+
+  data_quality:
+    trigger: ["content.js", "popup.js"]
+    questions:
+      - "Is CSV escaping implemented correctly?"
+      - "Are number parsing functions handling K/M/B suffixes?"
+      - "Is duplicate detection implemented?"
+      - "Are hashtags parsed correctly from captions?"
+
+# Commit Message Validation
+commit_rules:
+  format: "^(feat|fix|perf|refactor|docs|style)\\((scraping|popup|export|anti-detection|storage)\\): .{10,}$"
+  message: "Use conventional commits: type(scope): description"
+
+  required_references:
+    - pattern: "beads issue #[a-z0-9-]+"
+      message: "Must reference beads issue: 'Implements beads issue #kol-finder-xxxxx'"
+    - pattern: "Follows \\.claude/skills/.+\\.md"
+      message: "Must reference .claude/ skills used"
+
+  min_description_length: 50
+  require_body: true
+
+  examples:
+    - "feat(scraping): add TikTok video scraping from Top/Videos tabs
+
+- Detect Top and Videos tabs on TikTok search
+- Extract video metadata (likes, comments, views)
+- Parse creator info and hashtags
+- Add video CSV export with engagement metrics
+
+Anti-Detection:
+- Random scroll delays (2-4s with jitter)
+- Smooth scrolling with easing
+- Rate limiting: 50 videos/session
+
+Implements beads issue #kol-finder-a3f2dd
+Follows .claude/skills/scraping/SKILL.md patterns
+Follows .claude/skills/anti-detection/SKILL.md"
+
+# Pre-Merge Requirements
+merge_requirements:
+  - name: "Manual testing completed"
+    check: pr_description
+    pattern: "\\[x\\].*Manual testing completed"
+    message: "PR must have completed manual testing checklist"
+
+  - name: "No console errors"
+    check: pr_description
+    pattern: "\\[x\\].*No console errors"
+    message: "PR must confirm no console errors during testing"
+
+  - name: "CSV export verified"
+    check: pr_description
+    pattern: "\\[x\\].*CSV export (works|verified)"
+    message: "PR must verify CSV export works correctly"
+
+  - name: "Anti-detection compliance"
+    check: pr_description
+    pattern: "\\[x\\].*Anti-detection requirements met"
+    message: "PR must confirm anti-detection measures implemented"
+
+  - name: "Beads issue referenced"
+    check: commit_or_pr
+    pattern: "beads issue #kol-finder-[a-z0-9]+"
+    message: "Must reference beads issue number"
+
+  - name: ".claude/ skills referenced"
+    check: commit_or_pr
+    pattern: "Follows \\.claude/skills/"
+    message: "Must document which .claude/ skills were followed"
+
+# Platform-Specific Checks
+platform_checks:
+  tiktok:
+    selectors:
+      - '[data-e2e="user-username"]'
+      - '[data-e2e="search-user-container"]'
+      - '[data-e2e="search-video-item"]'
+    rate_limits:
+      session: 100
+      hourly: 200
+      cooldown: 1800 # 30 minutes in seconds
+
+  instagram:
+    selectors:
+      - 'article'
+      - 'a[role="link"]'
+      - 'svg[aria-label="Verified"]'
+    rate_limits:
+      session: 75
+      hourly: 150
+      cooldown: 2700 # 45 minutes in seconds
+
+# Reporting
+reporting:
+  output_format: "markdown"
+  include_line_numbers: true
+  include_suggestions: true
+
+  summary_sections:
+    - "Anti-Detection Compliance"
+    - "Defensive Coding Practices"
+    - "Chrome Extension Standards"
+    - "Code Quality"
+    - ".claude/ Skills Adherence"
+
+  severity_levels:
+    error: "Must fix before merge"
+    warning: "Should fix before merge"
+    info: "Good practice observed"
