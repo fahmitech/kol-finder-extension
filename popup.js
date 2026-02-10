@@ -1,261 +1,390 @@
-// Popup script for KOL Finder extension
+document.addEventListener("DOMContentLoaded", () => {
+  const extractBtnEl = document.getElementById("extractBtn");
+  const clearBtnEl = document.getElementById("clearBtn");
+  const exportBtnEl = document.getElementById("exportBtn");
+  const copyBtnEl = document.getElementById("copyBtn");
+  const statusEl = document.getElementById("status");
+  const kolDataEl = document.getElementById("kolData");
+  const maxItemsInputEl = document.getElementById("maxItemsInput");
+  const scrollDelayInputEl = document.getElementById("scrollDelayInput");
+  const maxScrollsInputEl = document.getElementById("maxScrollsInput");
+  const maxNoNewInputEl = document.getElementById("maxNoNewInput");
+  const randomizeInputEl = document.getElementById("randomizeInput");
+  const saveSettingsBtnEl = document.getElementById("saveSettingsBtn");
 
-document.addEventListener('DOMContentLoaded', function() {
-  const extractBtn = document.getElementById('extractBtn');
-  const clearBtn = document.getElementById('clearBtn');
-  const exportBtn = document.getElementById('exportBtn');
-  const copyBtn = document.getElementById('copyBtn');
-  const statusDiv = document.getElementById('status');
-  const kolDataDiv = document.getElementById('kolData');
+  let isScraping = false;
+  let lastContext = null;
+  let lastExportPayload = null;
+  const DEFAULT_SETTINGS = {
+    maxItems: 100,
+    scrollDelay: 3000,
+    randomizeDelays: true,
+    maxScrolls: 50,
+    maxNoNew: 10,
+  };
 
-  let currentData = null;
+  chrome.runtime.onMessage.addListener((message) => {
+    if (!message || typeof message !== "object") return;
 
-  // Load saved data on popup open
-  loadSavedData();
-
-  // Extract KOL information from current page
-  extractBtn.addEventListener('click', async () => {
-    showStatus('Extracting KOL information...', 'info');
-
-    try {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-
-      const results = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        function: extractKOLInfo
-      });
-
-      if (results && results[0] && results[0].result) {
-        currentData = results[0].result;
-        displayKOLData(currentData);
-        await saveData(currentData);
-        showStatus('Extraction complete!', 'success');
-      } else {
-        showStatus('No KOL information found on this page', 'warning');
-      }
-    } catch (error) {
-      showStatus('Error: ' + error.message, 'error');
-      console.error('Extraction error:', error);
-    }
-  });
-
-  // Clear stored data
-  clearBtn.addEventListener('click', async () => {
-    await chrome.storage.local.clear();
-    currentData = null;
-    kolDataDiv.innerHTML = '<p class="empty-state">Data cleared</p>';
-    showStatus('Data cleared', 'success');
-  });
-
-  // Export data as JSON
-  exportBtn.addEventListener('click', () => {
-    if (!currentData) {
-      showStatus('No data to export', 'warning');
+    if (message.action === "updateCount") {
+      const label = message.type === "videos" ? "videos" : "profiles";
+      showStatus(`Scraping ${label}: ${message.count}`, "info", 1500);
+      renderResults();
       return;
     }
 
-    const dataStr = JSON.stringify(currentData, null, 2);
-    const blob = new Blob([dataStr], { type: 'application/json' });
+    if (message.action === "statusUpdate") {
+      const type = message.status === "error" ? "error" : message.status === "warning" ? "warning" : "info";
+      showStatus(message.message || "Status update", type, 4000);
+      return;
+    }
+
+    if (message.action === "scrapingComplete") {
+      isScraping = false;
+      updateExtractButtonLabel();
+      showStatus(`Scraping complete: ${message.count} ${message.type}`, "success", 4000);
+      renderResults();
+    }
+  });
+
+  chrome.storage.onChanged.addListener((changes, areaName) => {
+    if (areaName !== "local") return;
+    if (changes.profiles || changes.videos || changes.metadata) {
+      renderResults();
+    }
+  });
+
+  extractBtnEl.addEventListener("click", async () => {
+    if (isScraping) {
+      await stopScraping();
+      return;
+    }
+
+    const context = await detectContext();
+    lastContext = context;
+
+    if (!context || !context.platform || !context.scrapeMode) {
+      showStatus("Open TikTok/Instagram search results and try again.", "warning", 4000);
+      return;
+    }
+
+    await startScraping(context);
+  });
+
+  saveSettingsBtnEl.addEventListener("click", async () => {
+    const settings = readSettingsFromForm();
+    if (!settings) return;
+    await chrome.storage.local.set({ settings });
+    showStatus("Settings saved", "success", 2000);
+  });
+
+  clearBtnEl.addEventListener("click", async () => {
+    const { settings } = await chrome.storage.local.get("settings");
+    const metadata = {
+      lastScrapeTime: null,
+      totalProfiles: 0,
+      totalVideos: 0,
+      lastSearchQuery: "",
+      lastSearchTab: "",
+    };
+
+    await chrome.storage.local.set({
+      profiles: [],
+      videos: [],
+      metadata,
+      settings: settings && typeof settings === "object" ? settings : undefined,
+    });
+
+    showStatus("Data cleared", "success", 2500);
+    renderResults();
+  });
+
+  exportBtnEl.addEventListener("click", async () => {
+    const payload = await buildExportPayload();
+    if (!payload) {
+      showStatus("No data to export", "warning", 2500);
+      return;
+    }
+
+    lastExportPayload = payload;
+    const dataStr = JSON.stringify(payload, null, 2);
+    const blob = new Blob([dataStr], { type: "application/json" });
     const url = URL.createObjectURL(blob);
 
-    const a = document.createElement('a');
+    const a = document.createElement("a");
     a.href = url;
     a.download = `kol-data-${Date.now()}.json`;
     a.click();
 
     URL.revokeObjectURL(url);
-    showStatus('Data exported!', 'success');
+    showStatus("Exported JSON", "success", 2000);
   });
 
-  // Copy data to clipboard
-  copyBtn.addEventListener('click', async () => {
-    if (!currentData) {
-      showStatus('No data to copy', 'warning');
+  copyBtnEl.addEventListener("click", async () => {
+    const payload = lastExportPayload || (await buildExportPayload());
+    if (!payload) {
+      showStatus("No data to copy", "warning", 2500);
       return;
     }
 
     try {
-      await navigator.clipboard.writeText(JSON.stringify(currentData, null, 2));
-      showStatus('Copied to clipboard!', 'success');
+      await navigator.clipboard.writeText(JSON.stringify(payload, null, 2));
+      showStatus("Copied to clipboard", "success", 2000);
     } catch (error) {
-      showStatus('Failed to copy: ' + error.message, 'error');
+      showStatus(`Failed to copy: ${error.message}`, "error", 4000);
     }
   });
 
-  // Helper functions
-  function showStatus(message, type) {
-    statusDiv.textContent = message;
-    statusDiv.className = `status status-${type}`;
-    setTimeout(() => {
-      statusDiv.textContent = '';
-      statusDiv.className = 'status';
-    }, 3000);
+  updateExtractButtonLabel();
+  hydrateSettings().then(async () => {
+    renderResults();
+    lastContext = await detectContext();
+  });
+
+  function showStatus(message, type, durationMs = 3000) {
+    statusEl.textContent = message;
+    statusEl.className = `status status-${type}`;
+    window.clearTimeout(showStatus._timeout);
+    showStatus._timeout = window.setTimeout(() => {
+      statusEl.textContent = "";
+      statusEl.className = "status";
+    }, durationMs);
   }
 
-  function displayKOLData(data) {
-    if (!data || Object.keys(data).length === 0) {
-      kolDataDiv.innerHTML = '<p class="empty-state">No data available</p>';
+  function updateExtractButtonLabel() {
+    extractBtnEl.textContent = isScraping ? "Stop Scraping" : "Start Scraping";
+  }
+
+  async function getActiveTabId() {
+    const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const tab = tabs && tabs[0];
+    return tab?.id || null;
+  }
+
+  async function sendToActiveTab(message) {
+    const tabId = await getActiveTabId();
+    if (!tabId) return { ok: false, error: "No active tab" };
+
+    return new Promise((resolve) => {
+      chrome.tabs.sendMessage(tabId, message, (response) => {
+        if (chrome.runtime.lastError) {
+          resolve({ ok: false, error: chrome.runtime.lastError.message });
+          return;
+        }
+        resolve({ ok: true, response });
+      });
+    });
+  }
+
+  async function detectContext() {
+    const result = await sendToActiveTab({ action: "detectTab" });
+    if (!result.ok) {
+      showStatus(result.error, "warning", 4000);
+      return null;
+    }
+    return result.response || null;
+  }
+
+  async function startScraping(context) {
+    const settings = await getSettings();
+    const maxItems = settings.maxItems;
+    const scrollDelay = settings.scrollDelay;
+    const randomize = settings.randomizeDelays;
+    const maxScrolls = settings.maxScrolls;
+    const maxNoNew = settings.maxNoNew;
+
+    const result = await sendToActiveTab({
+      action: "startScraping",
+      scrapeMode: context.scrapeMode,
+      maxItems,
+      scrollDelay,
+      randomize,
+      maxScrolls,
+      maxNoNew,
+    });
+
+    if (!result.ok) {
+      showStatus(result.error, "error", 5000);
+      return;
+    }
+
+    if (!result.response?.started) {
+      showStatus(result.response?.error || "Could not start scraping", "warning", 5000);
+      return;
+    }
+
+    isScraping = true;
+    updateExtractButtonLabel();
+    showStatus("Scraping started", "info", 2000);
+  }
+
+  async function stopScraping() {
+    const result = await sendToActiveTab({ action: "stopScraping" });
+    if (!result.ok) {
+      showStatus(result.error, "warning", 4000);
+      return;
+    }
+
+    isScraping = false;
+    updateExtractButtonLabel();
+    showStatus("Stopping...", "info", 1500);
+  }
+
+  async function buildExportPayload() {
+    const { profiles, videos, metadata } = await chrome.storage.local.get([
+      "profiles",
+      "videos",
+      "metadata",
+    ]);
+
+    const safeProfiles = Array.isArray(profiles) ? profiles : [];
+    const safeVideos = Array.isArray(videos) ? videos : [];
+    const safeMetadata = metadata && typeof metadata === "object" ? metadata : {};
+
+    if (safeProfiles.length === 0 && safeVideos.length === 0) {
+      return null;
+    }
+
+    return {
+      metadata: safeMetadata,
+      context: lastContext,
+      profiles: safeProfiles,
+      videos: safeVideos,
+      exported_at: new Date().toISOString(),
+    };
+  }
+
+  async function renderResults() {
+    const { profiles, videos, metadata } = await chrome.storage.local.get([
+      "profiles",
+      "videos",
+      "metadata",
+    ]);
+
+    const safeProfiles = Array.isArray(profiles) ? profiles : [];
+    const safeVideos = Array.isArray(videos) ? videos : [];
+    const safeMetadata = metadata && typeof metadata === "object" ? metadata : {};
+    const profileCount =
+      safeProfiles.length > 0
+        ? safeProfiles.length
+        : Number.isFinite(safeMetadata.totalProfiles)
+          ? safeMetadata.totalProfiles
+          : 0;
+    const videoCount =
+      safeVideos.length > 0
+        ? safeVideos.length
+        : Number.isFinite(safeMetadata.totalVideos)
+          ? safeMetadata.totalVideos
+          : 0;
+
+    const usernames = safeProfiles
+      .map((p) => p?.username)
+      .filter(Boolean)
+      .slice(0, 15);
+
+    const data = {
+      platform: lastContext?.platform || (safeMetadata.lastSearchTab ? "tiktok/instagram" : ""),
+      searchQuery: safeMetadata.lastSearchQuery || "",
+      searchTab: safeMetadata.lastSearchTab || "",
+      profiles: profileCount,
+      videos: videoCount,
+      sampleUsernames: usernames,
+      lastScrapeTime: safeMetadata.lastScrapeTime ? new Date(safeMetadata.lastScrapeTime).toISOString() : "",
+    };
+
+    displayData(data);
+  }
+
+  function displayData(data) {
+    if (!data) {
+      kolDataEl.innerHTML = '<p class="empty-state">No data available</p>';
+      return;
+    }
+
+    const entries = Object.entries(data).filter(([, value]) => {
+      if (Array.isArray(value)) return value.length > 0;
+      return value !== null && value !== undefined && String(value) !== "";
+    });
+
+    if (entries.length === 0) {
+      kolDataEl.innerHTML = '<p class="empty-state">Click "Start Scraping" to begin</p>';
       return;
     }
 
     let html = '<div class="data-grid">';
-
-    for (const [key, value] of Object.entries(data)) {
-      if (value && value !== '') {
-        html += `
-          <div class="data-item">
-            <strong>${formatKey(key)}:</strong>
-            <span>${formatValue(value)}</span>
-          </div>
-        `;
-      }
+    for (const [key, value] of entries) {
+      html += `<div class="data-item"><strong>${formatKey(key)}:</strong><span>${formatValue(value)}</span></div>`;
     }
-
-    html += '</div>';
-    kolDataDiv.innerHTML = html;
+    html += "</div>";
+    kolDataEl.innerHTML = html;
   }
 
   function formatKey(key) {
-    return key.replace(/([A-Z])/g, ' $1')
-              .replace(/^./, str => str.toUpperCase())
-              .trim();
+    return String(key)
+      .replace(/([A-Z])/g, " $1")
+      .replace(/^./, (str) => str.toUpperCase())
+      .trim();
   }
 
   function formatValue(value) {
     if (Array.isArray(value)) {
-      return value.join(', ');
+      return value.join(", ");
     }
-    if (typeof value === 'object') {
+    if (value && typeof value === "object") {
       return JSON.stringify(value, null, 2);
     }
     return String(value);
   }
 
-  async function saveData(data) {
-    await chrome.storage.local.set({ kolData: data });
+  async function getSettings() {
+    const { settings } = await chrome.storage.local.get("settings");
+    const current = settings && typeof settings === "object" ? settings : {};
+    return {
+      ...DEFAULT_SETTINGS,
+      ...current,
+    };
   }
 
-  async function loadSavedData() {
-    const result = await chrome.storage.local.get('kolData');
-    if (result.kolData) {
-      currentData = result.kolData;
-      displayKOLData(currentData);
+  async function hydrateSettings() {
+    const settings = await getSettings();
+    maxItemsInputEl.value = String(settings.maxItems);
+    scrollDelayInputEl.value = String(settings.scrollDelay);
+    maxScrollsInputEl.value = String(settings.maxScrolls);
+    maxNoNewInputEl.value = String(settings.maxNoNew);
+    randomizeInputEl.checked = settings.randomizeDelays !== false;
+    await chrome.storage.local.set({ settings });
+  }
+
+  function readSettingsFromForm() {
+    const maxItems = parseInt(maxItemsInputEl.value, 10);
+    const scrollDelay = parseInt(scrollDelayInputEl.value, 10);
+    const maxScrolls = parseInt(maxScrollsInputEl.value, 10);
+    const maxNoNew = parseInt(maxNoNewInputEl.value, 10);
+    const randomizeDelays = !!randomizeInputEl.checked;
+
+    if (!Number.isFinite(maxItems) || maxItems <= 0) {
+      showStatus("Invalid max items", "warning", 3000);
+      return null;
     }
+    if (!Number.isFinite(scrollDelay) || scrollDelay <= 0) {
+      showStatus("Invalid scroll delay", "warning", 3000);
+      return null;
+    }
+    if (!Number.isFinite(maxScrolls) || maxScrolls <= 0) {
+      showStatus("Invalid max scrolls", "warning", 3000);
+      return null;
+    }
+    if (!Number.isFinite(maxNoNew) || maxNoNew <= 0) {
+      showStatus("Invalid no-new limit", "warning", 3000);
+      return null;
+    }
+
+    return {
+      maxItems,
+      scrollDelay,
+      randomizeDelays,
+      maxScrolls,
+      maxNoNew,
+    };
   }
 });
-
-// This function runs in the context of the web page
-function extractKOLInfo() {
-  const data = {
-    pageUrl: window.location.href,
-    pageTitle: document.title,
-    extractedAt: new Date().toISOString(),
-    platform: detectPlatform(),
-    kolInfo: {}
-  };
-
-  // Detect platform (Twitter, LinkedIn, Instagram, YouTube, etc.)
-  const platform = data.platform;
-
-  if (platform === 'twitter') {
-    data.kolInfo = extractTwitterInfo();
-  } else if (platform === 'linkedin') {
-    data.kolInfo = extractLinkedInInfo();
-  } else if (platform === 'instagram') {
-    data.kolInfo = extractInstagramInfo();
-  } else if (platform === 'youtube') {
-    data.kolInfo = extractYouTubeInfo();
-  } else {
-    data.kolInfo = extractGenericInfo();
-  }
-
-  return data;
-}
-
-function detectPlatform() {
-  const hostname = window.location.hostname.toLowerCase();
-
-  if (hostname.includes('twitter.com') || hostname.includes('x.com')) {
-    return 'twitter';
-  } else if (hostname.includes('linkedin.com')) {
-    return 'linkedin';
-  } else if (hostname.includes('instagram.com')) {
-    return 'instagram';
-  } else if (hostname.includes('youtube.com')) {
-    return 'youtube';
-  }
-
-  return 'generic';
-}
-
-function extractTwitterInfo() {
-  const info = {};
-
-  // Extract username
-  const username = document.querySelector('[data-testid="UserName"]')?.textContent;
-  if (username) info.username = username;
-
-  // Extract bio
-  const bio = document.querySelector('[data-testid="UserDescription"]')?.textContent;
-  if (bio) info.bio = bio;
-
-  // Extract follower count
-  const followers = document.querySelector('a[href*="/followers"] span')?.textContent;
-  if (followers) info.followers = followers;
-
-  return info;
-}
-
-function extractLinkedInInfo() {
-  const info = {};
-
-  // Extract name
-  const name = document.querySelector('h1')?.textContent;
-  if (name) info.name = name;
-
-  // Extract headline
-  const headline = document.querySelector('.text-body-medium')?.textContent;
-  if (headline) info.headline = headline;
-
-  return info;
-}
-
-function extractInstagramInfo() {
-  const info = {};
-
-  // Extract username
-  const username = document.querySelector('header h2')?.textContent;
-  if (username) info.username = username;
-
-  return info;
-}
-
-function extractYouTubeInfo() {
-  const info = {};
-
-  // Extract channel name
-  const channelName = document.querySelector('#channel-name')?.textContent;
-  if (channelName) info.channelName = channelName;
-
-  // Extract subscriber count
-  const subscribers = document.querySelector('#subscriber-count')?.textContent;
-  if (subscribers) info.subscribers = subscribers;
-
-  return info;
-}
-
-function extractGenericInfo() {
-  const info = {};
-
-  // Extract meta tags
-  const ogTitle = document.querySelector('meta[property="og:title"]')?.content;
-  if (ogTitle) info.title = ogTitle;
-
-  const ogDescription = document.querySelector('meta[property="og:description"]')?.content;
-  if (ogDescription) info.description = ogDescription;
-
-  const ogImage = document.querySelector('meta[property="og:image"]')?.content;
-  if (ogImage) info.image = ogImage;
-
-  return info;
-}

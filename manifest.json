@@ -24,8 +24,19 @@
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["content.js"],
+      "matches": [
+        "*://www.tiktok.com/*",
+        "*://tiktok.com/*",
+        "*://www.instagram.com/*",
+        "*://instagram.com/*"
+      ],
+      "js": [
+        "config/selectors.js",
+        "utils/humanBehavior.js",
+        "utils/antiDetection.js",
+        "utils/storage.js",
+        "content.js"
+      ],
       "run_at": "document_idle"
     }
   ],

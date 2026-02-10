@@ -21,6 +21,33 @@
 
     <div id="status" class="status"></div>
 
+    <div class="settings">
+      <h2>Settings</h2>
+      <div class="settings-grid">
+        <div class="settings-row">
+          <label class="settings-label" for="maxItemsInput">Max items</label>
+          <input id="maxItemsInput" class="settings-input" type="number" min="1" max="1000" step="1">
+        </div>
+        <div class="settings-row">
+          <label class="settings-label" for="scrollDelayInput">Scroll delay (ms)</label>
+          <input id="scrollDelayInput" class="settings-input" type="number" min="250" max="20000" step="250">
+        </div>
+        <div class="settings-row">
+          <label class="settings-label" for="maxScrollsInput">Max scrolls</label>
+          <input id="maxScrollsInput" class="settings-input" type="number" min="1" max="500" step="1">
+        </div>
+        <div class="settings-row">
+          <label class="settings-label" for="maxNoNewInput">Stop after no-new</label>
+          <input id="maxNoNewInput" class="settings-input" type="number" min="1" max="100" step="1">
+        </div>
+        <div class="settings-row settings-row-checkbox">
+          <label class="settings-label" for="randomizeInput">Randomize delays</label>
+          <input id="randomizeInput" type="checkbox">
+        </div>
+      </div>
+      <button id="saveSettingsBtn" class="btn btn-small btn-secondary">Save Settings</button>
+    </div>
+
     <div id="results" class="results">
       <h2>Extracted Information</h2>
       <div id="kolData" class="kol-data">
